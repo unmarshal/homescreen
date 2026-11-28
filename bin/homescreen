@@ -38,18 +38,12 @@ step() {
 
 # A History file on this machine (history.local_path) is copied in; otherwise the Mac's push put it there.
 fetch_history() {
-  local src tmp="$DATA/history/History.part" try
+  local src
   src="$(cfg ".get('history', {}).get('local_path', '')")"
   [ -n "$src" ] || return 0
   src="${src/#\~/$HOME}"
-  for try in 1 2 3; do
-    # The browser keeps the file open; a copy taken mid-write fails the check and is taken again.
-    cp "$src" "$tmp" && python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(c.execute('pragma quick_check').fetchone()[0] != 'ok')" "$tmp" \
-      && { mv -f "$tmp" "$DATA/history/History"; return 0; }
-    sleep 5
-  done
-  rm -f "$tmp"
-  say "could not take a whole copy of $src; using the last one"
+  # The browser keeps the file locked and writing; lib/snapshot.py retries until a copy is whole.
+  py snapshot "$src" "$DATA/history/History" || say "could not take a whole copy of $src; using the last one"
 }
 
 cmd_ingest() {
