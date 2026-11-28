@@ -1,0 +1,280 @@
+#!/usr/bin/env bash
+# homescreen: a daily page of what is worth going back to, from your browser history and Hacker News.
+# usage: homescreen daily|ingest|hn|label|relabel|score|goals|pick|build|publish|bootstrap [--revise]
+#        homescreen status|themes|revise STEP MODEL...|ab report|install-cron|install-serve
+set -eEuo pipefail
+
+REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+export HOMESCREEN_DATA="${HOMESCREEN_DATA:-$HOME/.local/share/homescreen}"
+DATA="$HOMESCREEN_DATA"
+# Cron and systemd start with a bare PATH: keep what the caller (or the Nix wrapper) set, then the usual places.
+export PATH="${PATH:+$PATH:}$HOME/.nix-profile/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+TODAY="$(date +%F)"
+LOG="$DATA/logs/$TODAY.log"
+mkdir -p "$DATA"/{history,work,logs,archive,public,sandbox}
+
+say() { printf '%s %s\n' "$(date +%T)" "$*" | tee -a "$LOG" >&2; }
+trap 'say "FAILED: ${BASH_COMMAND} (line $LINENO)"' ERR
+py() { python3 "$REPO/lib/$1.py" "${@:2}" 2> >(tee -a "$LOG" >&2); }
+cfg() { python3 -c "import sys; sys.path.insert(0, '$REPO/lib'); from common import config; c = config(); print(c$1)"; }
+# The model for a step: [models] names one per step; goals and bootstrap fall back to the editor's.
+model() { cfg "['models'].get('$1') or c['models']['pick']"; }
+
+# step NAME MODEL BUDGET OUT INPUT... [-- KEY=VALUE...]
+# One model step in a fresh sandbox holding copies of its inputs. lib/llm.py pastes them into the prompt and
+# saves the reply as OUT; the model has no tools at all. Its input holds untrusted page and note text. On
+# success OUT is left in the sandbox for the caller to validate.
+step() {
+  local name="$1" mdl="$2" budget="$3" out="$4"; shift 4
+  local box="$DATA/sandbox/$name"
+  rm -rf "$box"; mkdir -p "$box/work"
+  while [ $# -gt 0 ] && [ "$1" != "--" ]; do cp "$DATA/$1" "$box/$1"; shift; done
+  [ "${1:-}" = "--" ] && shift
+  say "model step: $name ($mdl) -> $out"
+  (cd "$box" && timeout 3700 python3 "$REPO/lib/llm.py" "$name" "$mdl" "$budget" "$out" "TODAY=$TODAY" "$@") \
+    >>"$LOG" 2>&1 || say "model step $name on $mdl wrote nothing"
+  [ -f "$box/$out" ]
+}
+
+# A History file on this machine (history.local_path) is copied in; otherwise the Mac's push put it there.
+fetch_history() {
+  local src tmp="$DATA/history/History.part" try
+  src="$(cfg ".get('history', {}).get('local_path', '')")"
+  [ -n "$src" ] || return 0
+  src="${src/#\~/$HOME}"
+  for try in 1 2 3; do
+    # The browser keeps the file open; a copy taken mid-write fails the check and is taken again.
+    cp "$src" "$tmp" && python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(c.execute('pragma quick_check').fetchone()[0] != 'ok')" "$tmp" \
+      && { mv -f "$tmp" "$DATA/history/History"; return 0; }
+    sleep 5
+  done
+  rm -f "$tmp"
+  say "could not take a whole copy of $src; using the last one"
+}
+
+cmd_ingest() {
+  say "ingest"
+  fetch_history
+  [ -s "$DATA/history/History" ] || { say "no History file at $DATA/history/History"; return 1; }
+  if [ "$(find "$DATA/history/History" -mmin +1440 | wc -l)" -gt 0 ]; then
+    say "History was last updated $(date -r "$DATA/history/History" '+%F %T'): over a day old, check its source"
+  fi
+  py ingest
+  say "hn"
+  py hn || say "hn: no stories this run; the page goes on without them"
+  say "fetch"
+  # The Nix package's python has trafilatura; otherwise uv supplies it for this one step.
+  local fetch=(uv run -q --no-project --with trafilatura --with requests python)
+  python3 -c 'import trafilatura, requests' 2>/dev/null && fetch=(python3)
+  (cd "$REPO" && timeout 900 "${fetch[@]}" lib/fetch.py) \
+    2> >(tee -a "$LOG" >&2) || say "fetch did not finish; the rest is fetched next run"
+}
+
+cmd_hn() { py hn; }
+
+label_batches() {
+  local batches b name
+  batches="$(python3 "$REPO/lib/batches.py" "$1")"
+  for b in $batches; do
+    name="$(basename "$b" .tsv)"
+    if step label "$(model label)" 3 "work/$name.out.tsv" taxonomy.json "work/$name.tsv" \
+         -- "BATCH=work/$name.tsv" "OUT=work/$name.out.tsv"; then
+      py merge label "$b" "$DATA/sandbox/label/work/$name.out.tsv" || say "label: $name rejected; tried again next run"
+    else
+      say "label: $name wrote nothing; tried again next run"
+    fi
+  done
+  py consolidate
+}
+
+cmd_label() { label_batches label; }
+cmd_relabel() { label_batches relabel; }
+
+cmd_score() {
+  local batches b name
+  batches="$(python3 "$REPO/lib/batches.py" score)"
+  for b in $batches; do
+    name="$(basename "$b" .jsonl)"
+    if step score "$(model score)" 3 "work/$name.out.jsonl" goals.json "work/$name.jsonl" \
+         -- "BATCH=work/$name.jsonl" "OUT=work/$name.out.jsonl"; then
+      py merge score "$b" "$DATA/sandbox/score/work/$name.out.jsonl" || say "score: $name rejected; tried again next run"
+    else
+      say "score: $name wrote nothing; tried again next run"
+    fi
+  done
+}
+
+cmd_goals() {
+  [ -f "$DATA/goals.json" ] || echo '{"goals": []}' >"$DATA/goals.json"
+  py pick_input "$TODAY" --goals
+  step goals "$(model goals)" 2 goals.suggested.json theme_stats.json goals.json work/pick-input.json \
+    || { say "goals: no suggestions written"; return 0; }
+  py adopt_goals "$DATA/sandbox/goals/goals.suggested.json" || say "goals: suggestions rejected; goals unchanged"
+}
+
+cmd_pick() {
+  local picks digest="$DATA/sandbox/pick/digest.json"
+  py pick_input "$TODAY" || return 1
+  picks="$(cfg "['page']['picks_per_day']")"
+  local try
+  for try in 1 2; do
+    if step pick "$(model pick)" 5 digest.json work/pick-input.json -- "PICKS=$picks" \
+       && py check_digest "$TODAY" "$digest"; then
+      break
+    fi
+    [ "$try" = 2 ] && { say "pick: no valid digest today; the page keeps yesterday's"; return 1; }
+    say "pick: trying once more"
+  done
+  cp "$digest" "$DATA/digest.json"
+  if step review "$(model pick)" 3 digest.json work/pick-input.json digest.json -- "PICKS=$picks" \
+     && py check_digest "$TODAY" "$DATA/sandbox/review/digest.json"; then
+    cp "$DATA/sandbox/review/digest.json" "$DATA/digest.json"
+  else
+    say "review: no valid revision; publishing the editor's version"
+  fi
+}
+
+# bootstrap [--revise]: propose taxonomy.json from a sample of rows (see lib/bootstrap.py), retrying once with
+# the validator's complaints.
+cmd_bootstrap() {
+  local revise="${1:-}" inputs=(work/sample.tsv) task input="" rules="" errors="" try
+  if [ "$revise" = --revise ]; then
+    [ -f "$DATA/taxonomy.json" ] || { say "bootstrap: no taxonomy.json to revise"; return 1; }
+    inputs+=(taxonomy.json)
+    task="revise the taxonomy so the rows it labelled with low confidence have a clear home."
+    input="taxonomy.json is the current taxonomy, and the sample is the rows labelled with low confidence under it."
+    rules="- Keep every theme id and tag id in taxonomy.json: labels already use them. You may reword names and descriptions, add tags and add themes. Copy everything you do not change."
+  else
+    [ ! -f "$DATA/taxonomy.json" ] || { say "bootstrap: taxonomy.json exists; use --revise, or move it aside"; return 1; }
+    task="propose the themes of the owner's interests, for labelling every row of their browsing."
+  fi
+  py bootstrap sample $revise
+  for try in 1 2; do
+    if step bootstrap "$(model bootstrap)" 3 taxonomy.proposed.json "${inputs[@]}" \
+         -- "MODE_TASK=$task" "MODE_INPUT=$input" "MODE_RULES=$rules$errors"; then
+      if errors="$(python3 "$REPO/lib/bootstrap.py" adopt "$DATA/sandbox/bootstrap/taxonomy.proposed.json" $revise 2>&1)"; then
+        say "$errors"
+        return 0
+      fi
+      say "$errors"
+      errors=$'\n'"- A previous attempt was rejected for these reasons; avoid them: ${errors//$'\n'/ }"
+    fi
+    [ "$try" = 2 ] || say "bootstrap: trying once more"
+  done
+  say "bootstrap: no valid taxonomy"
+  return 1
+}
+
+cmd_build() { py build_home; }
+
+cmd_publish() {
+  local target
+  target="$(cfg "['publish']['target']")"
+  case "$target" in
+    local|lan) cp -f "$DATA/home.html" "$DATA/public/index.html.tmp" && mv -f "$DATA/public/index.html.tmp" "$DATA/public/index.html" ;;
+    *) say "publish: unknown target '$target'"; return 1 ;;
+  esac
+  python3 -c "import json,sys; d=json.load(open('$DATA/digest.json')); sys.exit(d['date']!='$TODAY')" \
+    && cp -f "$DATA/digest.json" "$DATA/archive/$TODAY.json"
+  say "publish: $DATA/public/index.html ($target)"
+}
+
+# The blind A/B ([ab] in config.toml): the challenger edits the same pick input; both pages go to public/ab/.
+# The live page is never the challenger's.
+cmd_ab_day() {
+  local challenger baseline rev="$DATA/revisions/$TODAY-pick" a_model a_digest
+  challenger="$(cfg ".get('ab', {}).get('challenger', '')")"
+  [ -n "$challenger" ] || return 0
+  baseline="$(cfg ".get('ab', {}).get('baseline', '')")"
+  say "ab: $challenger${baseline:+ against $baseline}"
+  rm -rf "$rev"
+  py revise pick "$challenger" $baseline || true
+  a_model="$(model pick)" a_digest="$DATA/digest.json"
+  if [ -n "$baseline" ]; then a_model="$baseline" a_digest="$rev/$baseline/final.json"; fi
+  if [ -f "$rev/$challenger/final.json" ] && [ -f "$a_digest" ]; then
+    py ab make "$TODAY" "$a_model" "$a_digest" "$challenger" "$rev/$challenger/final.json"
+  else
+    say "ab: no valid page from one side today"
+  fi
+}
+
+cmd_daily() {
+  say "daily run starts"
+  cmd_ingest
+  cmd_label
+  cmd_score
+  if [ "$(date +%u)" = 1 ]; then cmd_goals; fi
+  local fresh=1
+  cmd_pick || fresh=0
+  cmd_build
+  cmd_publish
+  if [ "$fresh" = 1 ]; then date '+%F %T' > "$DATA/last-success"; cmd_ab_day || say "ab: failed"; fi
+  find "$DATA/logs" -name '*.log' -mtime +60 -delete
+  say "daily run done"
+}
+
+cmd_status() {
+  echo "data: $DATA"
+  echo "history updated: $(date -r "$DATA/history/History" '+%F %T' 2>/dev/null || echo missing)"
+  echo "last full run: $(cat "$DATA/last-success" 2>/dev/null || echo never)"
+  echo "rows: $(wc -l <"$DATA/corpus.jsonl" 2>/dev/null || echo 0)  labelled: $(wc -l <"$DATA/labels.tsv" 2>/dev/null || echo 0)  scored: $(wc -l <"$DATA/scored.jsonl" 2>/dev/null || echo 0)"
+  echo "hn: $(wc -l <"$DATA/hn.jsonl" 2>/dev/null || echo 0) stories"
+  echo "taxonomy: $([ -f "$DATA/taxonomy.json" ] && echo present || echo 'missing: run bootstrap')"
+  echo "digest: $(python3 -c "import json; print(json.load(open('$DATA/digest.json'))['date'])" 2>/dev/null || echo none)"
+  echo "models: label $(model label), score $(model score), pick $(model pick)"
+  echo "log: $LOG"
+}
+
+cmd_install_cron() {
+  local line="30 6 * * * $REPO/bin/homescreen daily >>$DATA/logs/cron.log 2>&1"
+  { { crontab -l 2>/dev/null || true; } | { grep -v 'bin/homescreen daily' || true; }; echo "$line"; } | crontab -
+  echo "cron: $line"
+}
+
+cmd_install_serve() {
+  local addr port
+  addr="$(cfg ".get('publish', {}).get('lan_address', '')")"
+  port="$(cfg ".get('publish', {}).get('lan_port', 8092)")"
+  [ -n "$addr" ] || { echo "set publish.lan_address in $DATA/config.toml"; return 1; }
+  mkdir -p "$HOME/.config/systemd/user"
+  cat >"$HOME/.config/systemd/user/homescreen-serve.service" <<UNIT
+[Unit]
+Description=Serve the homescreen page on the LAN
+After=network-online.target
+
+[Service]
+Environment=HOMESCREEN_DATA=$DATA
+ExecStart=/usr/bin/python3 $REPO/lib/serve.py $addr $port
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+UNIT
+  systemctl --user daemon-reload
+  systemctl --user enable homescreen-serve.service
+  systemctl --user restart homescreen-serve.service
+  echo "serving http://$addr:$port/"
+}
+
+# Everything that changes the store holds the lock; a second run waits briefly, then gives up. revise and ab only
+# read the store (revise can take long on a local model), so they do not hold it.
+case "${1:-}" in
+  status) cmd_status; exit ;;
+  themes) py themes; exit ;;
+  install-cron) cmd_install_cron; exit ;;
+  install-serve) cmd_install_serve; exit ;;
+  revise) shift; py revise "$@"; exit ;;
+  ab) shift; py ab "$@"; exit ;;
+  daily|ingest|hn|label|relabel|score|goals|pick|build|publish|bootstrap) ;;
+  *) sed -n 2,4p "$0"; exit 2 ;;
+esac
+exec 9>"$DATA/.lock"
+flock -w 60 9 || { say "another run holds the lock"; exit 1; }
+case "$1" in
+  daily|score|goals|pick)
+    HOMESCREEN_NOTES_REV="$(py obsidian sync)"
+    export HOMESCREEN_NOTES_REV
+    ;;
+esac
+cmd="$1"; shift
+"cmd_$cmd" "$@"

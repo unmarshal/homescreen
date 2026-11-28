@@ -1,0 +1,81 @@
+# Copy to $HOMESCREEN_DATA/config.toml (default ~/.local/share/homescreen/config.toml) and edit.
+
+[history]
+# The browser's History file when it is on this machine (Brave, Chrome, Edge, Chromium). Leave it out when a Mac
+# pushes the file (mac/install.sh).
+# local_path = "~/.config/BraveSoftware/Brave-Browser/Default/History"
+
+[notes]
+# For a vault stored on GitHub, set its SSH or HTTPS clone URL. Homescreen fetches the default branch into
+# $HOMESCREEN_DATA/cache/notes.git before each run that uses notes. Cron needs read access to the remote.
+# repo = "git@github.com:OWNER/VAULT.git"
+# Alternatively, read Markdown directly from a local folder. Omit both settings to disable notes.
+# path = "~/notes"
+# Top-level folders and file names never read. A note with `private: true` in its frontmatter is never read either.
+exclude = ["attachments", "templates", "journals"]
+
+[filter]
+# Hosts never read past ingest: mail, calendars, banks, password managers, your own servers.
+private_hosts = [
+  "mail.google.com", "calendar.google.com", "accounts.google.com", "docs.google.com", "drive.google.com",
+  "contacts.google.com", "localhost", "localhost:*",
+  "*.paypal.com", "*.venmo.com", "*.chase.com", "*.bitwarden.com", "*.1password.com", "*.okta.com",
+  "zoom.us", "*.zoom.us", "app.slack.com", "*.slack.com",
+]
+# Hosts that are only a way to somewhere else.
+nav_hosts = ["www.google.com", "google.com", "search.brave.com", "duckduckgo.com", "www.bing.com", "t.co"]
+# Your own work: used to know what you are doing, never recommended.
+own_url_pattern = "github\\.com/YOUR-ORG(/|$)"
+
+[page]
+# Kept off the page entirely, and never scored. Areas are a fixed list, so this works before your themes exist:
+# work, learning, hobby, faith, politics-civic, news-culture, life-admin (your own money, health, family, home),
+# shopping, noise.
+excluded_areas = ["noise", "shopping", "life-admin"]
+# Single themes, by id, once you have seen them (`homescreen themes` lists them). An id that does not exist is reported.
+excluded_themes = []
+# Evidence lines matching this never appear on the page.
+private_evidence = "children|family|wallet"
+picks_per_day = 5
+
+[hn]
+# Pull Hacker News' front page each day; its stories are scored like pages and offered in their own section.
+enabled = true
+min_points = 40
+max_stories = 40
+
+[models]
+# A Claude model alias (sonnet, opus, haiku) run through the `claude` CLI, or the name of an [endpoints] table below.
+# goals and bootstrap use pick's model unless named here.
+label = "sonnet"
+score = "sonnet"
+pick = "opus"
+# bootstrap = "sonnet"
+
+# An OpenAI-compatible server (vLLM, llama.cpp's llama-server, Ollama's /v1, LM Studio): a local model keeps
+# your history on this machine. It must be on this machine or your LAN unless allow_remote = true.
+# [endpoints.local]
+# url = "http://127.0.0.1:8000/v1"
+# model = "served-model-id"        # as GET <url>/models lists it
+# effort = "low"                   # reasoning_effort, for a thinking model; it writes nothing if it thinks past max_tokens
+# max_tokens = 32768
+# timeout = 3600                   # seconds
+# api_key_env = "LOCAL_LLM_KEY"    # only if the server wants a key: the variable holding it
+
+[batches]
+# Rows per label call and items per score call. Lower them for a model with a small context or slow decoding.
+label = 700
+score = 80
+
+[ab]
+# Each day, also run this model as the editor on the same input and build a blind A/B page (public/ab/).
+# The live page always stays the [models] one. baseline: compare against this model instead of models.pick.
+# challenger = "local"
+# baseline = "sonnet"
+
+[publish]
+# "local" and "lan" both copy the page to $HOMESCREEN_DATA/public/index.html.
+# `homescreen install-serve` serves that directory on lan_address:lan_port (your home network only).
+target = "local"
+# lan_address = "192.168.1.10"
+# lan_port = 8092
