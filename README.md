@@ -18,10 +18,12 @@ The page is one self-contained HTML file that makes no outside requests, served 
 
 *Invented data for an invented reader; `docs/demo/make_demo.py` rebuilds it.*
 
-Your browsing history is sensitive. Every model step can run on a local model (any OpenAI-compatible server), so
-nothing leaves your machine, or on Claude. The model has no tools: it gets its input in the prompt and returns one
-file, which is validated before use. `bin/homescreen revise` and a blind daily A/B page let you check a local model
-against Claude on your own data before you switch.
+You choose where your history goes, step by step. Run a local model through any OpenAI-compatible server and nothing
+leaves your machine. Use Claude and the page titles, searches and extracts each step needs go to Anthropic's API.
+Mixing the two is common: a local model for the bulk labelling and scoring, Claude for the daily pick. Either way,
+the model has no tools. It gets its input in the prompt and returns one file, which is validated before use.
+`bin/homescreen revise` and a blind daily A/B page compare models on your own data, so you can tell whether a local
+model is good enough before you switch to it.
 
 ## Set it up
 
