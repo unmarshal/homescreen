@@ -200,8 +200,8 @@ cmd_daily() {
   if [ "$(date +%u)" = 1 ]; then cmd_goals; fi
   local fresh=1
   cmd_pick || fresh=0
-  cmd_build
-  cmd_publish
+  # A first run whose pick failed has no digest to build from.
+  if [ -f "$DATA/digest.json" ]; then cmd_build; cmd_publish; else say "no digest yet: no page today"; fi
   if [ "$fresh" = 1 ]; then date '+%F %T' > "$DATA/last-success"; cmd_ab_day || say "ab: failed"; fi
   find "$DATA/logs" -name '*.log' -mtime +60 -delete
   say "daily run done"
