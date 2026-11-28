@@ -51,6 +51,9 @@ label = "sonnet"
 score = "sonnet"
 pick = "opus"
 # bootstrap = "sonnet"
+# Refuse every model that is not an [endpoints] table on this machine or the LAN, whatever a command names:
+# with it, no history goes to a hosted API.
+# local_only = true
 
 # An OpenAI-compatible server (vLLM, llama.cpp's llama-server, Ollama's /v1, LM Studio): a local model keeps
 # your history on this machine. It must be on this machine or your LAN unless allow_remote = true.

@@ -88,7 +88,9 @@ effort = "low"                    # reasoning_effort, for thinking models
 max_tokens = 32768
 ```
 
-An endpoint must be on this machine or the LAN unless the table sets `allow_remote = true`. Check that it answers
+An endpoint must be on this machine or the LAN unless the table sets `allow_remote = true`. If the owner wants nothing
+sent to a hosted API, set `local_only = true` in `[models]`: any model that isn't a local endpoint is then refused
+before anything is sent. Check that it answers
 with `curl -s <url>/models`.
 
 The model needs a context window of at least 64K tokens, and it must write long structured output: a label batch

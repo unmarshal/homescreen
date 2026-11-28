@@ -137,9 +137,16 @@ def run_endpoint(ep, prompt, box):
 
 
 def call(model, budget, prompt, box):
-    endpoints = config().get("endpoints", {})
+    cfg = config()
+    endpoints = cfg.get("endpoints", {})
+    # models.local_only: the owner's history never goes to a hosted API, whatever a command or [ab] names.
+    local_only = cfg.get("models", {}).get("local_only", False)
     if model in endpoints:
+        if local_only and endpoints[model].get("allow_remote"):
+            raise RuntimeError(f"models.local_only is set and endpoint {model!r} allows a remote host; nothing sent")
         return run_endpoint(endpoints[model], prompt, box)
+    if local_only:
+        raise RuntimeError(f"models.local_only is set and {model!r} is not an [endpoints] table; nothing sent")
     return run_claude(model, budget, prompt, box)
 
 

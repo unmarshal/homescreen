@@ -189,7 +189,10 @@ against files the step could not touch. Keep it that way: never give a model ste
 
 The prompt holds the owner's history, so where it goes matters. `llm.py` refuses an endpoint whose host does not
 resolve to loopback or a private address unless its table sets `allow_remote = true`. A Claude step sends it to
-Anthropic's API; the owner chooses that per step in `[models]`.
+Anthropic's API; the owner chooses that per step in `[models]`. With `models.local_only = true`, `llm.py` refuses
+any model that is not a local endpoint before sending anything, so a `revise` or `[ab]` that names Claude fails
+instead of leaking. Note that a Claude Code session working on homescreen sends whatever it reads from the data
+directory to Anthropic too; with `local_only`, agents should not read the owner's data files into a hosted session.
 
 `lib/serve.py` is the only process that listens, on the LAN address. It serves `public/` without directory listings,
 and its one write is `POST /ab/vote`: day and choice checked against a pattern and the existing `ab/<date>.json`, a
