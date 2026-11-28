@@ -81,7 +81,7 @@
           python3 -m py_compile lib/*.py
           python3 -c "import sqlite3; sqlite3.connect(':memory:').execute('CREATE VIRTUAL TABLE t USING fts5(x)')"
           bash -n ${./bin/homescreen}
-          sh -n ${./mac/push.sh} && sh -n ${./mac/install.sh}
+          sh -n ${./mac/push.sh} && sh -n ${./mac/install.sh} && sh -n ${./mac/receive.sh}
           touch $out
         '';
       });

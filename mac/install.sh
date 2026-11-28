@@ -1,6 +1,7 @@
 #!/bin/sh
 # Install a launchd job that pushes the History file every day at 06:00 (and at login).
-# usage: HOMESCREEN_HOST=user@host [HOMESCREEN_HISTORY=/path/to/History] ./install.sh  (Brave by default)
+# usage: HOMESCREEN_HOST=user@host [HOMESCREEN_SSH_KEY=~/.ssh/homescreen_push] [HOMESCREEN_HISTORY=/path/to/History]
+#        ./install.sh  (Brave by default; the key and receive.sh: see mac/receive.sh)
 set -eu
 : "${HOMESCREEN_HOST:?set HOMESCREEN_HOST, e.g. user@host}"
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -14,7 +15,7 @@ cat > "$PLIST" <<PL
 <plist version="1.0"><dict>
   <key>Label</key><string>local.homescreen-push</string>
   <key>ProgramArguments</key><array><string>$HOME/.local/bin/homescreen-push</string></array>
-  <key>EnvironmentVariables</key><dict><key>HOMESCREEN_HOST</key><string>$HOMESCREEN_HOST</string>${HOMESCREEN_HISTORY:+<key>HOMESCREEN_HISTORY</key><string>$HOMESCREEN_HISTORY</string>}</dict>
+  <key>EnvironmentVariables</key><dict><key>HOMESCREEN_HOST</key><string>$HOMESCREEN_HOST</string>${HOMESCREEN_HISTORY:+<key>HOMESCREEN_HISTORY</key><string>$HOMESCREEN_HISTORY</string>}${HOMESCREEN_SSH_KEY:+<key>HOMESCREEN_SSH_KEY</key><string>$HOMESCREEN_SSH_KEY</string>}</dict>
   <key>StartCalendarInterval</key><dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
   <key>RunAtLoad</key><true/>
   <key>StandardErrorPath</key><string>/tmp/homescreen-push.log</string>

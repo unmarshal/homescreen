@@ -254,7 +254,9 @@ from this box. It skips URLs that look like invites, logins, unsubscribes or tok
    held waits 60 s and skips the day. A missing History file or a crash in ingest or consolidate stops the whole run
    before build and publish. A pick that fails twice keeps the last valid digest; `last-success` is written only when
    pick succeeded.
-3. With a Mac push: on the Mac, `cat /tmp/homescreen-push.log` and `launchctl list | grep homescreen`. If the Mac was
+3. With a Mac push: on the Mac, `cat /tmp/homescreen-push.log` and `launchctl list | grep homescreen`. The push
+   uses its own key (`HOMESCREEN_SSH_KEY`), restricted on the box to `mac/receive.sh`; "agent refused operation" or
+   a passphrase prompt means it is using a key that needs a person. If the Mac was
    asleep at 06:00, launchd pushes on wake, after the 06:30 run, which then used the previous file (the log says it
    is over a day old). When homescreen runs on the Mac itself: `launchctl print gui/$(id -u)/local.homescreen-daily`
    (last exit code, next run) and `logs/cron.log`. A Mac that was off (not asleep) at 06:30 skips the day.

@@ -56,8 +56,10 @@ machine they browse on.
   history (`ls -lt` the candidates).
 - **A Mac pushing to a Linux box that runs homescreen:** on the Mac, from a clone of the repo, run
   `HOMESCREEN_HOST=user@this-box mac/install.sh`. It pushes a checked copy every day at 06:00 over ssh, so the Mac
-  needs key access to this box. For a browser other than Brave, also set `HOMESCREEN_HISTORY` to the History file's
-  path. The file lands at `$HOMESCREEN_DATA/history/History`.
+  needs key access to this box that works unattended: a key that needs a passphrase prompt or a security-key touch
+  fails at 06:00. Give the push its own key (`ssh-keygen -t ed25519 -N '' -f ~/.ssh/homescreen_push`), restrict it
+  on this box to `mac/receive.sh` as its header shows, and add `HOMESCREEN_SSH_KEY=~/.ssh/homescreen_push` to the
+  install command. For a browser other than Brave, also set `HOMESCREEN_HISTORY` to the History file's path. The file lands at `$HOMESCREEN_DATA/history/History`.
 - Phone browsing only arrives if the browser syncs full history to the desktop (in Brave, the flag
   `brave://flags/#brave-sync-send-all-history`).
 
