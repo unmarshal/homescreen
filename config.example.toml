@@ -2,8 +2,12 @@
 
 [history]
 # The browser's History file when it is on this machine (Brave, Chrome, Edge, Chromium). Leave it out when a Mac
-# pushes the file (mac/install.sh).
+# pushes the file (mac/install.sh). A profile other than the first is "Profile 1" and so on in place of "Default".
+# Linux:
 # local_path = "~/.config/BraveSoftware/Brave-Browser/Default/History"
+# macOS (Brave, Chrome; Edge is Microsoft Edge/Default, Arc is Arc/User Data/Default):
+# local_path = "~/Library/Application Support/BraveSoftware/Brave-Browser/Default/History"
+# local_path = "~/Library/Application Support/Google/Chrome/Default/History"
 
 [notes]
 # For a vault stored on GitHub, set its SSH or HTTPS clone URL. Homescreen fetches the default branch into

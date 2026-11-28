@@ -27,15 +27,16 @@ model is good enough before you switch to it.
 
 ## Set it up
 
-Paste this into [Claude Code](https://claude.com/claude-code) on the Linux machine that will run it:
+Paste this into [Claude Code](https://claude.com/claude-code) on the Linux machine or Mac that will run it:
 
 > Set up homescreen for me. Clone https://github.com/unmarshal/homescreen to ~/git/homescreen, read its AGENTS.md,
 > then follow skills/homescreen-setup/SKILL.md step by step, asking me what it says to ask.
 
 The setup skill checks the machine, finds your browser's history, and walks you through what to keep private and
 whether to use a local model or Claude. Then it bootstraps your interest themes, sets goals with you, builds the
-first page and schedules the daily run. Requirements: Linux with cron and systemd, Python 3.11+, `uv`, and a Chromium
-browser (Brave, Chrome, Edge) on that machine or on a Mac that pushes its History file over ssh.
+first page and schedules the daily run. Requirements: Linux (cron or systemd) or macOS (launchd), Python 3.11+
+(macOS's own `python3` is 3.9: use Homebrew, Nix or python.org), `uv`, and a Chromium browser (Brave, Chrome, Edge,
+Arc) on that machine, or on a Mac that pushes its History file over ssh to a Linux box.
 
 For an Obsidian vault on GitHub, set `notes.repo` in your private `config.toml` to its SSH or HTTPS clone URL.
 Homescreen fetches the latest commit into its own cache before each run that reads notes.
@@ -43,7 +44,8 @@ Homescreen fetches the latest commit into its own cache before each run that rea
 ## Nix
 
 The flake has the package (with its Python and trafilatura, so no `uv`), a dev shell, checks, and a home-manager module
-that runs the daily timer and the LAN page in place of `install-cron` and `install-serve`:
+that runs the daily job and the LAN page (systemd user units on Linux, launchd agents on macOS) in place of
+`install-cron` and `install-serve`:
 
 ```nix
 # flake inputs: homescreen.url = "github:unmarshal/homescreen";
@@ -67,7 +69,8 @@ module only schedules and serves. `nix run github:unmarshal/homescreen -- status
 - `skills/`: Claude Code skills for setup (`homescreen-setup`), themes (`homescreen-taxonomy`) and choosing models
   (`homescreen-models`). The repo root is the operating skill (`SKILL.md`).
 - `flake.nix`, `nix/home-module.nix`: the Nix package, dev shell, checks and home-manager module.
-- `mac/`: the launchd job that pushes a Mac browser's History file to the machine that runs homescreen.
+- `mac/`: the launchd job that pushes a Mac browser's History file to another machine that runs homescreen. Not
+  needed when homescreen runs on the Mac itself.
 - `config.example.toml`: history source, notes, hosts to drop, themes to keep off the page, models and endpoints,
   the A/B, the publish target.
 

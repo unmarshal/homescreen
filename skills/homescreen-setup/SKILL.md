@@ -17,11 +17,12 @@ on this machine. Ask which they want (step 4).
 
 ## 1. Check the machine
 
-Homescreen runs on Linux, with cron and systemd user units. Check for each of these and install what is missing,
-asking first:
+Homescreen runs on Linux (cron or systemd user units) or macOS (launchd agents). Check for each of these and install
+what is missing, asking first:
 
-- `python3` 3.11 or newer (`tomllib`).
-- `sqlite3`, `flock` (util-linux), and `git`.
+- `python3` 3.11 or newer (`tomllib`), first on PATH. On macOS, `/usr/bin/python3` is 3.9: install a newer one with
+  Homebrew (`brew install python`), Nix or python.org, and check `python3 --version` in a new shell.
+- `sqlite3` and `git` (on macOS both come with the Xcode command line tools: `xcode-select --install`).
 - `uv`, for the fetcher's one dependency, trafilatura.
 - A model backend: `claude` (Claude Code, logged in), or an OpenAI-compatible local server (step 4).
 
@@ -43,12 +44,20 @@ for s in "$REPO"/skills/*/; do ln -sfn "$s" ~/.claude/skills/; done
 Homescreen reads a Chromium `History` file (Brave, Chrome, Edge, Chromium). Ask the owner which browser and which
 machine they browse on.
 
-- **The same Linux machine:** set `history.local_path` in `config.toml` to the profile's History file, for example
-  `~/.config/BraveSoftware/Brave-Browser/Default/History` or `~/.config/google-chrome/Default/History`. Each run
-  takes a consistent copy of it.
-- **A Mac:** on the Mac, from a clone of the repo, run `HOMESCREEN_HOST=user@this-box mac/install.sh`. It pushes a
-  checked copy every day at 06:00 over ssh, so the Mac needs key access to this box. For a browser other than Brave,
-  also set `HOMESCREEN_HISTORY` to the History file's path. The file lands at `$HOMESCREEN_DATA/history/History`.
+- **This machine:** set `history.local_path` in `config.toml` to the profile's History file. Each run takes a
+  consistent copy of it, even while the browser is open.
+  - Linux: `~/.config/BraveSoftware/Brave-Browser/Default/History`, `~/.config/google-chrome/Default/History`.
+  - macOS: `~/Library/Application Support/BraveSoftware/Brave-Browser/Default/History`,
+    `~/Library/Application Support/Google/Chrome/Default/History`,
+    `~/Library/Application Support/Microsoft Edge/Default/History`,
+    `~/Library/Application Support/Arc/User Data/Default/History`.
+
+  A second browser profile is `Profile 1` (and so on) in place of `Default`; pick the one with the most recent
+  history (`ls -lt` the candidates).
+- **A Mac pushing to a Linux box that runs homescreen:** on the Mac, from a clone of the repo, run
+  `HOMESCREEN_HOST=user@this-box mac/install.sh`. It pushes a checked copy every day at 06:00 over ssh, so the Mac
+  needs key access to this box. For a browser other than Brave, also set `HOMESCREEN_HISTORY` to the History file's
+  path. The file lands at `$HOMESCREEN_DATA/history/History`.
 - Phone browsing only arrives if the browser syncs full history to the desktop (in Brave, the flag
   `brave://flags/#brave-sync-send-all-history`).
 
@@ -128,8 +137,14 @@ owner through it. If a pick is wrong, find out why (SKILL.md, "Why was this pick
 ## 9. Every day
 
 - `bin/homescreen install-cron` runs `daily` at 06:30. With a Mac push, that's half an hour after the push.
+  On macOS it installs the launchd agent `local.homescreen-daily` instead of a crontab line. launchd runs a missed
+  job when the Mac wakes, but not one missed while it was shut down. The agent keeps the PATH of the shell that ran
+  `install-cron`, so run it from a shell where `python3 --version` is 3.11+ and `uv` and `claude` are found, and
+  run it again after moving any of them. Don't keep the repo in `~/Documents`, `~/Desktop` or `~/Downloads`: macOS
+  privacy controls can block a launchd job from reading there.
 - To view the page from other devices at home, set `publish.lan_address` (this box's LAN IP) and run
-  `bin/homescreen install-serve`. Don't expose it to the internet: it lists the owner's interests. If they put a
+  `bin/homescreen install-serve` (on macOS, the launchd agent `local.homescreen-serve`; if the macOS firewall is on,
+  allow Python's incoming connections when it asks). Don't expose it to the internet: it lists the owner's interests. If they put a
   reverse proxy in front, it must allow only the LAN.
 
 Finish by telling the owner what will happen tomorrow morning, where the log is
