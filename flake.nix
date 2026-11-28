@@ -6,10 +6,11 @@
   outputs =
     { self, nixpkgs }:
     let
-      # The driver needs flock, cron or systemd: Linux only (a Mac can still push its History file, see mac/).
+      # Linux schedules the daily run with cron or systemd, macOS with launchd.
       systems = [
         "aarch64-linux"
         "x86_64-linux"
+        "aarch64-darwin"
       ];
       forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
       python = pkgs: pkgs.python3.withPackages (ps: [
@@ -25,9 +26,7 @@
         pkgs.gnused
         pkgs.gitMinimal
         pkgs.openssh # notes.repo over ssh
-        pkgs.util-linux # flock
-        pkgs.systemd # systemctl, for install-serve
-      ];
+      ] ++ pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.systemd; # systemctl, for install-serve
     in
     {
       packages = forAll (pkgs: rec {
@@ -58,7 +57,7 @@
       apps = forAll (pkgs: {
         default = {
           type = "app";
-          program = "${self.packages.${pkgs.system}.default}/bin/homescreen";
+          program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/homescreen";
         };
       });
 

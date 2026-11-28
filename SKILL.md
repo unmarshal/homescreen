@@ -11,7 +11,7 @@ never goes in the repo.
 
 ## How a day runs
 
-`bin/homescreen daily`, from cron at 06:30. The History file is copied from `history.local_path`, or a Mac has pushed
+`bin/homescreen daily`, from cron or a systemd timer (Linux) or launchd (macOS) at 06:30. The History file is copied from `history.local_path`, or a Mac has pushed
 it at 06:00. When `notes.repo` is configured, the driver fetches its default branch into
 `$HOMESCREEN_DATA/cache/notes.git` and pins that commit for the run. Standalone `score`, `goals` and `pick`
 also fetch first. A failed fetch stops the run before any model call.

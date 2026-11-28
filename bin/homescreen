@@ -7,14 +7,20 @@ set -eEuo pipefail
 REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 export HOMESCREEN_DATA="${HOMESCREEN_DATA:-$HOME/.local/share/homescreen}"
 DATA="$HOMESCREEN_DATA"
-# Cron and systemd start with a bare PATH: keep what the caller (or the Nix wrapper) set, then the usual places.
-export PATH="${PATH:+$PATH:}$HOME/.nix-profile/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+# Cron, systemd and launchd start with a bare PATH: keep what the caller (or the Nix wrapper) set, then the usual
+# places, Homebrew's included.
+export PATH="${PATH:+$PATH:}$HOME/.nix-profile/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+# macOS's own python3 is 3.9; the code needs tomllib.
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null \
+  || { echo "homescreen needs Python 3.11 or newer as python3 (PATH gives $(python3 --version 2>&1))" >&2; exit 1; }
 TODAY="$(date +%F)"
 LOG="$DATA/logs/$TODAY.log"
 mkdir -p "$DATA"/{history,work,logs,archive,public,sandbox}
 
 say() { printf '%s %s\n' "$(date +%T)" "$*" | tee -a "$LOG" >&2; }
 trap 'say "FAILED: ${BASH_COMMAND} (line $LINENO)"' ERR
+# limit SECONDS CMD...: timeout(1), which macOS lacks (lib/proc.py).
+limit() { python3 "$REPO/lib/proc.py" timeout "$@"; }
 py() { python3 "$REPO/lib/$1.py" "${@:2}" 2> >(tee -a "$LOG" >&2); }
 cfg() { python3 -c "import sys; sys.path.insert(0, '$REPO/lib'); from common import config; c = config(); print(c$1)"; }
 # The model for a step: [models] names one per step; goals and bootstrap fall back to the editor's.
@@ -31,25 +37,19 @@ step() {
   while [ $# -gt 0 ] && [ "$1" != "--" ]; do cp "$DATA/$1" "$box/$1"; shift; done
   [ "${1:-}" = "--" ] && shift
   say "model step: $name ($mdl) -> $out"
-  (cd "$box" && timeout 3700 python3 "$REPO/lib/llm.py" "$name" "$mdl" "$budget" "$out" "TODAY=$TODAY" "$@") \
+  (cd "$box" && limit 3700 python3 "$REPO/lib/llm.py" "$name" "$mdl" "$budget" "$out" "TODAY=$TODAY" "$@") \
     >>"$LOG" 2>&1 || say "model step $name on $mdl wrote nothing"
   [ -f "$box/$out" ]
 }
 
 # A History file on this machine (history.local_path) is copied in; otherwise the Mac's push put it there.
 fetch_history() {
-  local src tmp="$DATA/history/History.part" try
+  local src
   src="$(cfg ".get('history', {}).get('local_path', '')")"
   [ -n "$src" ] || return 0
   src="${src/#\~/$HOME}"
-  for try in 1 2 3; do
-    # The browser keeps the file open; a copy taken mid-write fails the check and is taken again.
-    cp "$src" "$tmp" && python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(c.execute('pragma quick_check').fetchone()[0] != 'ok')" "$tmp" \
-      && { mv -f "$tmp" "$DATA/history/History"; return 0; }
-    sleep 5
-  done
-  rm -f "$tmp"
-  say "could not take a whole copy of $src; using the last one"
+  # The browser keeps the file locked and writing; lib/snapshot.py retries until a copy is whole.
+  py snapshot "$src" "$DATA/history/History" || say "could not take a whole copy of $src; using the last one"
 }
 
 cmd_ingest() {
@@ -66,7 +66,7 @@ cmd_ingest() {
   # The Nix package's python has trafilatura; otherwise uv supplies it for this one step.
   local fetch=(uv run -q --no-project --with trafilatura --with requests python)
   python3 -c 'import trafilatura, requests' 2>/dev/null && fetch=(python3)
-  (cd "$REPO" && timeout 900 "${fetch[@]}" lib/fetch.py) \
+  (cd "$REPO" && limit 900 "${fetch[@]}" lib/fetch.py) \
     2> >(tee -a "$LOG" >&2) || say "fetch did not finish; the rest is fetched next run"
 }
 
@@ -206,26 +206,34 @@ cmd_daily() {
   if [ "$(date +%u)" = 1 ]; then cmd_goals; fi
   local fresh=1
   cmd_pick || fresh=0
-  cmd_build
-  cmd_publish
+  # A first run whose pick failed has no digest to build from.
+  if [ -f "$DATA/digest.json" ]; then cmd_build; cmd_publish; else say "no digest yet: no page today"; fi
   if [ "$fresh" = 1 ]; then date '+%F %T' > "$DATA/last-success"; cmd_ab_day || say "ab: failed"; fi
   find "$DATA/logs" -name '*.log' -mtime +60 -delete
   say "daily run done"
 }
 
+lines() { if [ -f "$DATA/$1" ]; then wc -l <"$DATA/$1" | tr -d ' '; else echo 0; fi; }
+
 cmd_status() {
   echo "data: $DATA"
   echo "history updated: $(date -r "$DATA/history/History" '+%F %T' 2>/dev/null || echo missing)"
   echo "last full run: $(cat "$DATA/last-success" 2>/dev/null || echo never)"
-  echo "rows: $(wc -l <"$DATA/corpus.jsonl" 2>/dev/null || echo 0)  labelled: $(wc -l <"$DATA/labels.tsv" 2>/dev/null || echo 0)  scored: $(wc -l <"$DATA/scored.jsonl" 2>/dev/null || echo 0)"
-  echo "hn: $(wc -l <"$DATA/hn.jsonl" 2>/dev/null || echo 0) stories"
+  echo "rows: $(lines corpus.jsonl)  labelled: $(lines labels.tsv)  scored: $(lines scored.jsonl)"
+  echo "hn: $(lines hn.jsonl) stories"
   echo "taxonomy: $([ -f "$DATA/taxonomy.json" ] && echo present || echo 'missing: run bootstrap')"
   echo "digest: $(python3 -c "import json; print(json.load(open('$DATA/digest.json'))['date'])" 2>/dev/null || echo none)"
   echo "models: label $(model label), score $(model score), pick $(model pick)"
   echo "log: $LOG"
 }
 
+# On macOS both install a launchd agent (lib/launchd.py) in place of cron and systemd.
 cmd_install_cron() {
+  if [ "$(uname -s)" = Darwin ]; then
+    echo "launchd: $(py launchd local.homescreen-daily 06:30 "$DATA/logs/cron.log" "$REPO/bin/homescreen" daily)"
+    echo "runs daily at 06:30, or on wake if the Mac was asleep then"
+    return
+  fi
   local line="30 6 * * * $REPO/bin/homescreen daily >>$DATA/logs/cron.log 2>&1"
   { { crontab -l 2>/dev/null || true; } | { grep -v 'bin/homescreen daily' || true; }; echo "$line"; } | crontab -
   echo "cron: $line"
@@ -236,6 +244,12 @@ cmd_install_serve() {
   addr="$(cfg ".get('publish', {}).get('lan_address', '')")"
   port="$(cfg ".get('publish', {}).get('lan_port', 8092)")"
   [ -n "$addr" ] || { echo "set publish.lan_address in $DATA/config.toml"; return 1; }
+  if [ "$(uname -s)" = Darwin ]; then
+    echo "launchd: $(py launchd local.homescreen-serve always "$DATA/logs/serve.log" \
+      "$(command -v python3)" "$REPO/lib/serve.py" "$addr" "$port")"
+    echo "serving http://$addr:$port/"
+    return
+  fi
   mkdir -p "$HOME/.config/systemd/user"
   cat >"$HOME/.config/systemd/user/homescreen-serve.service" <<UNIT
 [Unit]
@@ -269,7 +283,7 @@ case "${1:-}" in
   *) sed -n 2,4p "$0"; exit 2 ;;
 esac
 exec 9>"$DATA/.lock"
-flock -w 60 9 || { say "another run holds the lock"; exit 1; }
+python3 "$REPO/lib/proc.py" lock 9 60 || { say "another run holds the lock"; exit 1; }
 case "$1" in
   daily|score|goals|pick)
     HOMESCREEN_NOTES_REV="$(py obsidian sync)"

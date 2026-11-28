@@ -68,8 +68,11 @@ makes an item worth resurfacing is its tie to current work or a stated goal, not
 | build | `lib/build_home.py` | `digest.json`, `theme_stats.json`, `taxonomy.json`, `goals.json`, `items.jsonl`, `config.toml` | `home.html` |
 | publish | `bin/homescreen` | `home.html`, `digest.json` | `public/index.html`, `archive/<date>.json` |
 
-Ingest first copies `history.local_path` when the browser is on this machine (taking a fresh copy until
-`quick_check` passes); otherwise the Mac's push has put the file in place.
+Ingest first copies `history.local_path` when the browser is on this machine; otherwise the Mac's push has put the
+file in place. The browser holds History with an exclusive lock (SQLite cannot open it, even read-only), so
+`lib/snapshot.py` copies the file and keeps a copy only if its size and mtime did not change during the copy and
+`quick_check` passes. `quick_check` alone accepts torn copies: against a test database committing continuously, 97
+of 150 plain copies passed it yet held half a transaction; none of the copies `snapshot.py` kept did.
 
 Notes (`[notes]` in `config.toml`): `lib/obsidian.py` indexes Markdown from `notes.repo` or `notes.path` in an in-memory SQLite
 FTS5 table, skipping `notes.exclude` and notes marked `private: true`. Score batches carry the closest notes per item
@@ -231,7 +234,12 @@ from this box. It skips URLs that look like invites, logins, unsubscribes or tok
   and never touch the store, so they are safe on the live directory. See `skills/homescreen-models`.
 - `nix flake check` compiles every module, parses the scripts and checks SQLite has FTS5; `nix build` must still
   work after adding a file the code reads at run time (the package copies `bin lib prompts skills mac` and the docs).
-  The home-manager module (`nix/home-module.nix`) replaces `install-cron` and `install-serve`; keep the two in step.
+  The home-manager module (`nix/home-module.nix`) replaces `install-cron` and `install-serve` (systemd units on
+  Linux, launchd agents on macOS); keep the two in step.
+- Linux and macOS both run the driver. macOS ships bash 3.2 and no `flock` or `timeout`: the driver must run under
+  `/bin/bash` 3.2 (no `declare -A`, `mapfile`, `${x,,}`, or empty arrays under `set -u`), and `lib/proc.py` stands in
+  for `flock` and `timeout` on both. Avoid GNU-only flags (`sed -i`, `date -d`, `stat -c`); `wc` pads with spaces on
+  BSD. `install-cron` and `install-serve` branch on `uname -s`; on Darwin `lib/launchd.py` writes the agent.
 - Do not edit `bin/homescreen` or `lib/` while a run is in progress: bash reads a running script as it goes.
 - Costs, from the first runs: the full exploration (themes discovered, a few thousand rows labelled, about a thousand
   scored) used about 3.4M subagent tokens; an ordinary day is a label call, one or two score calls, a pick and a review, around 15 minutes.
@@ -248,7 +256,8 @@ from this box. It skips URLs that look like invites, logins, unsubscribes or tok
    pick succeeded.
 3. With a Mac push: on the Mac, `cat /tmp/homescreen-push.log` and `launchctl list | grep homescreen`. If the Mac was
    asleep at 06:00, launchd pushes on wake, after the 06:30 run, which then used the previous file (the log says it
-   is over a day old).
+   is over a day old). When homescreen runs on the Mac itself: `launchctl print gui/$(id -u)/local.homescreen-daily`
+   (last exit code, next run) and `logs/cron.log`. A Mac that was off (not asleep) at 06:30 skips the day.
 4. A model step that wrote nothing: `tail logs/models.jsonl` gives its error. On an endpoint, "stopped at max_tokens"
    with most tokens reasoning means lower `effort` or smaller `[batches]`; `sandbox/<step>/.response.json` has the
    raw reply.
@@ -262,7 +271,8 @@ from this box. It skips URLs that look like invites, logins, unsubscribes or tok
   1,500-row sample, and the owner's review fills the gaps; `--revise` adds, it never merges or renames.
 - **No feedback loop on picks.** Only A/B votes are recorded; reactions to the live page's picks are the obvious next
   step for ranking.
-- **Linux only to run.** The driver needs flock, cron and systemd user units; a Mac can only push its History file.
+- **Linux or macOS to run.** Linux schedules with cron or systemd, macOS with launchd. A Mac can instead push its
+  History file to a Linux box (`mac/`). Windows is not supported.
 - **Phone browsing is missing.** Brave Sync brings other devices' visits into the Mac's file only if History sync is
   on there; by default Brave syncs only typed URLs (flag `brave://flags/#brave-sync-send-all-history`).
 
