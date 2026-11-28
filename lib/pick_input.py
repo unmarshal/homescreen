@@ -79,7 +79,8 @@ def main():
 
     themes = {tid: {"name": s["name"], "trend": s["trend_label"], "ratio": s["trend"], "last_seen": s["last_seen"]}
               for tid, s in stats["themes"].items() if tid not in excluded}
-    write_json(DATA / "work" / "pick-input.json", {
+    out = sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else DATA / "work" / "pick-input.json"
+    write_json(out, {
         "today": str(today), "goals": goals, "themes": themes, "saved_notes": list(saved_notes.values()),
         **({"recent_notes": vault.recent()} if "--goals" in sys.argv[2:] else {}),
         "candidates": cands[:MAX_CANDIDATES],

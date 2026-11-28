@@ -14,6 +14,10 @@ each with a reason:
 
 The page is one self-contained HTML file that makes no outside requests, served only on your home network.
 
+![A homescreen page: today's picks with a reason for each, Hacker News stories, goals with their reading shelves, unfinished items, saved notes, open questions and the interest map](docs/screenshot.png)
+
+*Invented data for an invented reader; `docs/demo/make_demo.py` rebuilds it.*
+
 Your browsing history is sensitive. Every model step can run on a local model (any OpenAI-compatible server), so
 nothing leaves your machine, or on Claude. The model has no tools: it gets its input in the prompt and returns one
 file, which is validated before use. `bin/homescreen revise` and a blind daily A/B page let you check a local model

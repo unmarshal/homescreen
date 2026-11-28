@@ -61,7 +61,9 @@ def build_inputs(step, rev, sample):
         (inputs / "work" / "batch.jsonl").write_text("".join(json.dumps(c, ensure_ascii=False) + "\n" for c in cands),
                                                     encoding="utf-8")
     else:
-        shutil.copy(DATA / "work" / "pick-input.json", inputs / "work" / "pick-input.json")
+        # Built fresh, not copied from work/: that file is whatever the last pick left, possibly an older format.
+        subprocess.run([sys.executable, str(REPO / "lib" / "pick_input.py"), str(date.today()),
+                        "--out", str(inputs / "work" / "pick-input.json")], check=True)
 
 
 def labels_of(path, batch):

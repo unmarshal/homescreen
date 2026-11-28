@@ -303,14 +303,16 @@ def render(digest, stats_doc, taxonomy, goals):
         f'<li><div class="stitle">{esc(w["topic"])}</div><div class="swhy">{esc(w["why"])}</div></li>'
         for w in digest["watch"]
     )
+    # An empty section is left out rather than drawn as an empty box.
+    mid = (
+        (f'<section class="unf"><h2>Unfinished</h2><ul class="list">{unf}</ul></section>' if unf else "")
+        + (f'<section class="saved"><h2>From what you saved '
+           f'<span class="sub">saved, never reopened, and now it bears on something</span></h2>'
+           f'<ul class="list">{"".join(saved)}</ul></section>' if saved else "")
+    )
     mid_html = (
-        f'<div class="mid">'
-        f'<section class="unf"><h2>Unfinished</h2><ul class="list">{unf}</ul></section>'
-        f'<section class="saved"><h2>From what you saved '
-        f'<span class="sub">saved, never reopened, and now it bears on something</span></h2>'
-        f'<ul class="list">{"".join(saved)}</ul></section>'
-        f"</div>"
-        f'<section><h2>Open questions <span class="sub">asked, not yet answered</span></h2>'
+        (f'<div class="mid">{mid}</div>' if mid else "")
+        + f'<section><h2>Open questions <span class="sub">asked, not yet answered</span></h2>'
         f'<div class="oqs">{"".join(oq)}</div></section>'
         f'<section><h2>Watch <span class="sub">check, don\'t read</span></h2>'
         f'<ul class="watch">{watch}</ul></section>'
@@ -476,6 +478,7 @@ details[open] summary::before{content:"\2212  "}
 
 /* middle */
 .mid{display:grid;grid-template-columns:1fr 1.35fr;gap:40px}
+.mid>section:only-child{grid-column:1/-1}
 .list li{padding:8px 0;border-top:1px solid var(--rule);font-size:13.5px}
 .list li a{font-weight:500}
 .saved{background:var(--surface);border:1px solid var(--rule);border-left:3px solid var(--accent);
