@@ -255,11 +255,13 @@ cmd_install_serve() {
 [Unit]
 Description=Serve the homescreen page on the LAN
 After=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Environment=HOMESCREEN_DATA=$DATA
 ExecStart=/usr/bin/python3 $REPO/lib/serve.py $addr $port
 Restart=on-failure
+RestartSec=15s
 
 [Install]
 WantedBy=default.target

@@ -94,11 +94,13 @@ in
           Unit = {
             Description = "Serve the homescreen page on the LAN";
             After = [ "network-online.target" ];
+            StartLimitIntervalSec = 0;
           };
           Service = {
             Environment = env;
             ExecStart = lib.concatStringsSep " " serveArgs;
             Restart = "on-failure";
+            RestartSec = "15s";
           };
           Install.WantedBy = [ "default.target" ];
         };
