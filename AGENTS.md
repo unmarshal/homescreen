@@ -136,7 +136,7 @@ that `lib/serve.py` records to `ab/votes.jsonl`. The live page is always the `[m
 - `theme_stats.json`: `start`, `end`, `themes` keyed by id with a 13-week `weekly` series (oldest first), `recent` and
   `prior` averages, `trend` ratio, `trend_label` (rising, steady, fading; `common.trend_label` is the one rule).
 - `goals.json`: `goals` with `id`, `title`, `statement`, `themes`, `evidence`, `confidence`, `source` (user, inferred).
-- `digest.json`: the shape in `prompts/pick.md`; `check_digest.py` is the authority on what is valid.
+- `digest.json`: the draft shape in `prompts/pick.md`, with candidate metadata filled in by `check_digest.py`.
 - `logs/models.jsonl`: one line per model call: `at`, `step`, `model`, `box`, `prompt_chars`, `input_tokens`,
   `output_tokens`, `reasoning_tokens` (endpoints), `cost_usd` (Claude), `seconds`, `ok`, `error`.
 - `revisions/<date>-<step>/`: `inputs/` (frozen on the first run that day), one directory per model (its sandbox, its
@@ -175,10 +175,10 @@ that `lib/serve.py` records to `ab/votes.jsonl`. The live page is always the `[m
 - **The page makes no outside requests.** CSP `default-src 'none'`; the one script is pinned by its sha256; every
   model-written value is escaped, numbers are coerced to int. A model-written saved-item link is clickable only on a
   host the owner has visited.
-- **A digest is published only if `check_digest.py` passes**: today's date, the fields the page reads with the right
-  types, goals that exist, and every pick in today, shelves and unfinished an id and page from `work/pick-input.json`
-  (a stripped query string is allowed). Saved picks must match a supplied note's path, title, creation date and source
-  URL. The page makes the URL clickable only on a host already in `items.jsonl`.
+- **A digest is published only if `check_digest.py` passes.** It checks today's date, the types of the fields the
+  page reads and that referenced goals exist. It fills in candidate titles, URLs and other metadata from the ids in
+  `work/pick-input.json`. Saved picks must match a supplied note's path, title, creation date and source URL. The
+  page makes the saved URL clickable only on a host already in `items.jsonl`.
 
 ## Security model
 

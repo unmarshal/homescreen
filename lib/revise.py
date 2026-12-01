@@ -141,7 +141,7 @@ def compare_pick(rev, models):
 
 def check_digest(path, rev):
     return subprocess.run([sys.executable, str(REPO / "lib" / "check_digest.py"), str(date.today()), str(path),
-                           str(rev / "inputs" / "work" / "pick-input.json")]).returncode == 0
+                           str(rev / "inputs" / "work" / "pick-input.json"), "--resolve-picks"]).returncode == 0
 
 
 def main():
